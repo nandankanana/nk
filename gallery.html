@@ -3,17 +3,39 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b101b">
+  <meta name="theme-color" content="#ffffff">
   <title>Nandankanana | Media Collection</title>
-  <link rel="stylesheet" href="css/gallery.css">
+  <link rel="icon" type="image/png" href="img/icon/nk-logo.png">
+  <link rel="stylesheet" href="css/header.css">
+  <link rel="stylesheet" href="css/gallery.css" data-nk-style>
 </head>
 <body>
+  <div class="background" aria-hidden="true">
+    <div class="img1"><img src="img/mandala.png" alt="" decoding="async"></div>
+    <div class="img2"><img src="img/mandala.png" alt="" decoding="async"></div>
+  </div>
+  <header class="site-header">
+    <div class="site-header__inner">
+      <a class="site-brand" href="index.html" aria-label="Nandankanana Home">
+        <img src="img/icon/nk-logo.png" alt="" decoding="async">
+        <span class="site-brand__name">Nandankanana</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="index.html">Home</a>
+        <a href="index.html#about">About</a>
+        <a href="nk-media.html">Gallery</a>
+        <a href="UD-page.html">Magazine</a>
+      </nav>
+    </div>
+  </header>
+
+  <div id="page-root">
   <div class="page-shell">
-    <header class="page-header">
+    <div class="page-header">
       <div class="eyebrow"><span class="eyebrow-line"></span> MEDIA COLLECTION</div>
       <h1>Nandankanana</h1>
       <p class="page-description">A collection of photographs and videos, brought together for viewing and preservation.</p>
-    </header>
+    </div>
 
     <main>
       <section id="watchSection" aria-label="Media gallery">
@@ -36,7 +58,7 @@
             </label>
             <input type="file" id="mediaFile" accept="image/*,video/*" multiple>
           </div>
-          <p class="file-limit">Maximum file size · 300 MB per file</p>
+          <p class="file-limit">Maximum file size · 300 MiB per file</p>
           <button class="submit-button" id="uploadButton" type="button">Upload</button>
           <p id="uploadStatus" role="status" aria-live="polite"></p>
         </div>
@@ -60,8 +82,8 @@
     </button>
   </nav>
 
-  <script src="js/gallery.js"></script>
-  <script>
+  <script src="js/gallery.js" data-nk-script></script>
+  <script data-nk-script>
     // Connect the existing gallery script to the mobile navigation and loading bar.
     (() => {
       const galleryTab = document.getElementById("watchTab");
@@ -88,5 +110,7 @@
       updateLoading();
     })();
   </script>
+  </div>
+  <script src="js/nav.js"></script>
 </body>
 </html>

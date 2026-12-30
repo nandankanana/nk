@@ -2,54 +2,101 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Document</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Magazine — Coming Soon | Nandankanana</title>
+    <link rel="icon" type="image/png" href="img/icon/nk-logo.png" />
+    <link rel="stylesheet" href="css/header.css" />
 
-    <style>
+    <style data-nk-style>
+      * {
+        box-sizing: border-box;
+      }
+
       body {
         margin: 0;
         padding: 0;
-        background-color: #000;
-        box-sizing: border-box;
-        overflow: hidden;
+        background-color: var(--nk-bg);
+        color: var(--nk-ink);
         min-height: 100vh;
         min-height: 100dvh;
+        overflow-x: hidden;
+        display: flex;
+        flex-direction: column;
       }
 
-      .background {
-        position: fixed;
-        inset: 0;
-        width: 100%;
-        height: 100vh;
-        height: 100dvh;
+      #page-root {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .coming-soon-main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 28px;
+        padding: 32px 20px calc(48px + env(safe-area-inset-bottom));
+        text-align: center;
+      }
+
+      .coming-soon-heading span {
+        display: block;
+        margin-bottom: 4px;
+        color: var(--nk-muted);
+        font: 500 1.15rem/1.3 "Atma", system-ui, sans-serif;
+      }
+
+      .coming-soon-heading h1 {
+        margin: 0;
+        color: #000;
+        font: 700 clamp(2.4rem, 9vw, 3.6rem)/1.12 "Kalam", Georgia, cursive;
+      }
+
+      .coming-soon-heading p {
+        margin: 8px auto 0;
+        max-width: 440px;
+        color: var(--nk-muted);
+        font: 400 0.98rem/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      /* Night-sky porthole framing the floating astronaut inside the light theme */
+      .space-porthole {
+        position: relative;
+        width: min(76vw, 290px);
+        height: min(76vw, 290px);
+        border-radius: 50%;
         overflow: hidden;
+        background: radial-gradient(circle at 30% 25%, #1e293b 0%, #0b101b 70%);
+        border: 5px solid #ffffff;
+        box-shadow:
+          0 0 0 1px var(--nk-border),
+          0 18px 42px rgba(17, 24, 39, 0.22);
       }
 
       /* From Uiverse.io by JkHuger */
       @keyframes snow {
         0% {
           opacity: 0;
-          transform: translateY(0px);
+          transform: translateY(0);
         }
-
         20% {
           opacity: 1;
         }
-
         100% {
           opacity: 1;
-          transform: translateY(100vh);
-          transform: translateY(100dvh);
+          transform: translateY(300px);
         }
       }
 
       @keyframes astronaut {
         0% {
-          transform: rotate(0deg) scale(var(--astronaut-scale));
+          transform: translate(-50%, -50%) rotate(0deg) scale(var(--astronaut-scale));
         }
-
         100% {
-          transform: rotate(360deg) scale(var(--astronaut-scale));
+          transform: translate(-50%, -50%) rotate(360deg) scale(var(--astronaut-scale));
         }
       }
 
@@ -59,109 +106,68 @@
       .box-of-star4 {
         width: 100%;
         position: absolute;
-        z-index: 10;
+        z-index: 1;
         left: 0;
         top: 0;
-        transform: translateY(0px);
         height: 100%;
       }
 
-      .box-of-star1 {
-        animation: snow 5s linear infinite;
-      }
-
-      .box-of-star2 {
-        animation: snow 5s -1.64s linear infinite;
-      }
-
-      .box-of-star3 {
-        animation: snow 5s -2.3s linear infinite;
-      }
-
-      .box-of-star4 {
-        animation: snow 5s -3.3s linear infinite;
-      }
+      .box-of-star1 { animation: snow 5s linear infinite; }
+      .box-of-star2 { animation: snow 5s -1.64s linear infinite; }
+      .box-of-star3 { animation: snow 5s -2.3s linear infinite; }
+      .box-of-star4 { animation: snow 5s -3.3s linear infinite; }
 
       .star {
-        width: 3px;
-        height: 3px;
+        width: 2.5px;
+        height: 2.5px;
         border-radius: 50%;
         background-color: #fff;
         position: absolute;
-        z-index: 10;
-        opacity: 0.7;
+        opacity: 0.75;
       }
 
       .star:before {
         content: "";
-        width: 6px;
-        height: 6px;
+        width: 4px;
+        height: 4px;
         border-radius: 50%;
         background-color: #fff;
         position: absolute;
-        z-index: 10;
-        top: 80px;
-        left: 70px;
-        opacity: 0.7;
+        top: 50px;
+        left: 48px;
+        opacity: 0.65;
       }
 
       .star:after {
         content: "";
-        width: 8px;
-        height: 8px;
+        width: 5px;
+        height: 5px;
         border-radius: 50%;
         background-color: #fff;
         position: absolute;
-        z-index: 10;
-        top: 8px;
-        left: 170px;
-        opacity: 0.9;
+        top: 10px;
+        left: 110px;
+        opacity: 0.85;
       }
 
-      .star-position1 {
-        top: 5%;
-        left: 2%;
-      }
-
-      .star-position2 {
-        top: 18%;
-        left: 18%;
-      }
-
-      .star-position3 {
-        top: 9%;
-        left: 40%;
-      }
-
-      .star-position4 {
-        top: 20%;
-        left: 62%;
-      }
-
-      .star-position5 {
-        top: 3%;
-        left: 78%;
-      }
-
-      .star-position6 {
-        top: 14%;
-        left: 90%;
-      }
-
-      .star-position7 {
-        top: 5%;
-        left: 98%;
-      }
+      .star-position1 { top: 5%; left: 4%; }
+      .star-position2 { top: 22%; left: 20%; }
+      .star-position3 { top: 10%; left: 45%; }
+      .star-position4 { top: 30%; left: 68%; }
+      .star-position5 { top: 6%; left: 82%; }
+      .star-position6 { top: 48%; left: 86%; }
+      .star-position7 { top: 16%; left: 95%; }
 
       .astronaut {
-        --astronaut-scale: 1;
+        --astronaut-scale: 0.62;
         width: 250px;
         height: 300px;
         position: absolute;
-        z-index: 11;
-        top: calc(50% - 150px);
-        left: calc(50% - 125px);
-        animation: astronaut 5s linear infinite;
+        z-index: 2;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) scale(var(--astronaut-scale));
+        animation: astronaut 9s linear infinite;
       }
 
       .schoolbag {
@@ -180,13 +186,8 @@
         height: 80px;
         position: absolute;
         z-index: 3;
-        background: -webkit-linear-gradient(
-          left,
-          #e3e8eb 0%,
-          #e3e8eb 50%,
-          #fbfdfa 50%,
-          #fbfdfa 100%
-        );
+        background: -webkit-linear-gradient(left, #e3e8eb 0%, #e3e8eb 50%, #fbfdfa 50%, #fbfdfa 100%);
+        background: linear-gradient(to right, #e3e8eb 0%, #e3e8eb 50%, #fbfdfa 50%, #fbfdfa 100%);
         border-radius: 50%;
         top: 34px;
         left: calc(50% - 47.5px);
@@ -199,13 +200,8 @@
         position: absolute;
         top: calc(50% - 25px);
         left: calc(50% - 30px);
-        background: -webkit-linear-gradient(
-          top,
-          #15aece 0%,
-          #15aece 50%,
-          #0391bf 50%,
-          #0391bf 100%
-        );
+        background: -webkit-linear-gradient(top, #15aece 0%, #15aece 50%, #0391bf 50%, #0391bf 100%);
+        background: linear-gradient(to bottom, #15aece 0%, #15aece 50%, #0391bf 50%, #0391bf 100%);
         border-radius: 15px;
       }
 
@@ -226,17 +222,11 @@
         height: 100px;
         position: absolute;
         z-index: 2;
-        background-color: #fffbff;
         border-radius: 40px / 20px;
         top: 105px;
         left: calc(50% - 41px);
-        background: -webkit-linear-gradient(
-          left,
-          #e3e8eb 0%,
-          #e3e8eb 50%,
-          #fbfdfa 50%,
-          #fbfdfa 100%
-        );
+        background: -webkit-linear-gradient(left, #e3e8eb 0%, #e3e8eb 50%, #fbfdfa 50%, #fbfdfa 100%);
+        background: linear-gradient(to right, #e3e8eb 0%, #e3e8eb 50%, #fbfdfa 50%, #fbfdfa 100%);
       }
 
       .panel {
@@ -256,9 +246,7 @@
         top: 9px;
         left: 7px;
         background-color: #fbfdfa;
-        box-shadow:
-          0px 9px 0px #fbfdfa,
-          0px 18px 0px #fbfdfa;
+        box-shadow: 0px 9px 0px #fbfdfa, 0px 18px 0px #fbfdfa;
       }
 
       .panel:after {
@@ -376,127 +364,132 @@
         border-bottom: 10px solid #b0cfe4;
       }
 
-      @media (max-width: 600px) {
-        .astronaut {
-          --astronaut-scale: 0.65;
-        }
-      }
-
-      @media (max-height: 500px) {
-        .astronaut {
-          --astronaut-scale: 0.55;
-        }
-      }
-
-      /* From Uiverse.io by mrhyddenn */
-      .shadow__btn {
-        padding: 10px 20px;
-        border: none;
-        font-size: 25px;
+      .return-btn {
+        display: inline-block;
+        padding: 13px 28px;
+        border-radius: 999px;
+        background: var(--nk-ink);
         color: #fff;
-        border-radius: 7px;
-        letter-spacing: 4px;
-        font-weight: 700;
-        text-transform: uppercase;
-        transition: 0.5s;
-        transition-property: box-shadow;
-
-        position: absolute;
-        top: 80%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-      }
-
-      .shadow__btn {
-        background: rgb(0, 140, 255);
-        box-shadow: 0 0 25px rgb(0, 140, 255);
-      }
-
-      .shadow__btn:hover {
-        box-shadow:
-          0 0 5px rgb(0, 140, 255),
-          0 0 25px rgb(0, 140, 255),
-          0 0 50px rgb(0, 140, 255),
-          0 0 100px rgb(0, 140, 255);
-      }
-
-      .shadow__btn a {
         text-decoration: none;
-        color: #fff;
+        font: 600 0.98rem/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        box-shadow: 0 8px 22px rgba(17, 24, 39, 0.16);
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
       }
 
-      h1 {
-        position: absolute;
-        width: 100%;
-        text-align: center;
-        top: 20%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-        color: #fff;
-        font-size: 2rem;
-        letter-spacing: 5px;
-        font-weight: 700;
-        font-family: monospace;
+      .return-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 12px 26px rgba(17, 24, 39, 0.22);
       }
-      
+
+      .return-btn:focus-visible {
+        outline: 2px solid var(--nk-ink);
+        outline-offset: 3px;
+      }
+
+      @media (max-width: 400px) {
+        .astronaut {
+          --astronaut-scale: 0.52;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .box-of-star1,
+        .box-of-star2,
+        .box-of-star3,
+        .box-of-star4,
+        .astronaut {
+          animation: none;
+        }
+        .return-btn {
+          transition: none;
+        }
+      }
     </style>
   </head>
   <body>
-
-    <h1>Coming Soon</h1>
-    
-    <div class="background">
-      <!-- From Uiverse.io by JkHuger -->
-      <div class="box-of-star1">
-        <div class="star star-position1"></div>
-        <div class="star star-position2"></div>
-        <div class="star star-position3"></div>
-        <div class="star star-position4"></div>
-        <div class="star star-position5"></div>
-        <div class="star star-position6"></div>
-        <div class="star star-position7"></div>
-      </div>
-      <div class="box-of-star2">
-        <div class="star star-position1"></div>
-        <div class="star star-position2"></div>
-        <div class="star star-position3"></div>
-        <div class="star star-position4"></div>
-        <div class="star star-position5"></div>
-        <div class="star star-position6"></div>
-        <div class="star star-position7"></div>
-      </div>
-      <div class="box-of-star3">
-        <div class="star star-position1"></div>
-        <div class="star star-position2"></div>
-        <div class="star star-position3"></div>
-        <div class="star star-position4"></div>
-        <div class="star star-position5"></div>
-        <div class="star star-position6"></div>
-        <div class="star star-position7"></div>
-      </div>
-      <div class="box-of-star4">
-        <div class="star star-position1"></div>
-        <div class="star star-position2"></div>
-        <div class="star star-position3"></div>
-        <div class="star star-position4"></div>
-        <div class="star star-position5"></div>
-        <div class="star star-position6"></div>
-        <div class="star star-position7"></div>
-      </div>
-      <div data-js="astro" class="astronaut">
-        <div class="head"></div>
-        <div class="arm arm-left"></div>
-        <div class="arm arm-right"></div>
-        <div class="body">
-          <div class="panel"></div>
-        </div>
-        <div class="leg leg-left"></div>
-        <div class="leg leg-right"></div>
-        <div class="schoolbag"></div>
-      </div>
+    <div class="background" aria-hidden="true">
+      <div class="img1"><img src="img/mandala.png" alt="" decoding="async" /></div>
+      <div class="img2"><img src="img/mandala.png" alt="" decoding="async" /></div>
     </div>
 
-    <!-- From Uiverse.io by mrhyddenn -->
-    <button class="shadow__btn"><a href="index.html">RETURN</a></button>
+    <header class="site-header">
+      <div class="site-header__inner">
+        <a class="site-brand" href="index.html" aria-label="Nandankanana Home">
+          <img src="img/icon/nk-logo.png" alt="" decoding="async" />
+          <span class="site-brand__name">Nandankanana</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary">
+          <a href="index.html">Home</a>
+          <a href="index.html#about">About</a>
+          <a href="nk-media.html">Gallery</a>
+          <a href="UD-page.html" aria-current="page">Magazine</a>
+        </nav>
+      </div>
+    </header>
+
+    <div id="page-root">
+      <main class="coming-soon-main">
+      <div class="coming-soon-heading">
+        <span>- Our Magazines</span>
+        <h1>Coming Soon</h1>
+        <p>We are putting together our collection of Nandankanana magazines. Check back soon.</p>
+      </div>
+
+      <div class="space-porthole" aria-hidden="true">
+        <!-- From Uiverse.io by JkHuger -->
+        <div class="box-of-star1">
+          <div class="star star-position1"></div>
+          <div class="star star-position2"></div>
+          <div class="star star-position3"></div>
+          <div class="star star-position4"></div>
+          <div class="star star-position5"></div>
+          <div class="star star-position6"></div>
+          <div class="star star-position7"></div>
+        </div>
+        <div class="box-of-star2">
+          <div class="star star-position1"></div>
+          <div class="star star-position2"></div>
+          <div class="star star-position3"></div>
+          <div class="star star-position4"></div>
+          <div class="star star-position5"></div>
+          <div class="star star-position6"></div>
+          <div class="star star-position7"></div>
+        </div>
+        <div class="box-of-star3">
+          <div class="star star-position1"></div>
+          <div class="star star-position2"></div>
+          <div class="star star-position3"></div>
+          <div class="star star-position4"></div>
+          <div class="star star-position5"></div>
+          <div class="star star-position6"></div>
+          <div class="star star-position7"></div>
+        </div>
+        <div class="box-of-star4">
+          <div class="star star-position1"></div>
+          <div class="star star-position2"></div>
+          <div class="star star-position3"></div>
+          <div class="star star-position4"></div>
+          <div class="star star-position5"></div>
+          <div class="star star-position6"></div>
+          <div class="star star-position7"></div>
+        </div>
+        <div data-js="astro" class="astronaut">
+          <div class="head"></div>
+          <div class="arm arm-left"></div>
+          <div class="arm arm-right"></div>
+          <div class="body">
+            <div class="panel"></div>
+          </div>
+          <div class="leg leg-left"></div>
+          <div class="leg leg-right"></div>
+          <div class="schoolbag"></div>
+        </div>
+      </div>
+
+      <a class="return-btn" href="index.html">Return Home</a>
+    </main>
+    </div>
+
+    <script src="js/nav.js"></script>
   </body>
 </html>

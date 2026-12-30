@@ -1,3 +1,4 @@
+(() => {
 // Keep the existing media.html IDs and stylesheet.
 const API_URL = "https://script.google.com/macros/s/AKfycbxMpOL6fJh_pkPxlMWQ8FVi3p14al89-SyORprCVnACDLMZLlXHFgbBGZIjECUDoI23/exec";
 const MAX_BYTES = 300 * 1024 * 1024;
@@ -62,6 +63,7 @@ function showTab(watch) {
   $("watchSection").hidden = !watch;
   if (watch && !galleryStarted) loadPage(true);
 }
+window.showTab = showTab;
 $("uploadTab").addEventListener("click", () => showTab(false));
 $("watchTab").addEventListener("click", () => showTab(true));
 more.addEventListener("click", () => loadPage(false));
@@ -180,7 +182,6 @@ viewer.addEventListener("focusin", showViewerControls);
 
 let currentFile = null;
 let currentIndex = -1;
-let pendingImage = null;
 let photo = null;
 let scale = 1;
 let fitWidth = 0;
@@ -282,15 +283,11 @@ player.addEventListener("wheel", event => {
     scalePhoto(scale * Math.exp(-event.deltaY * .01), event.clientX, event.clientY);
   }
 }, {passive: false});
-window.addEventListener("resize", () => { if (viewer.open && photo) fitPhoto(); });
+const onViewerResize = () => { if (viewer.open && photo) fitPhoto(); };
+window.addEventListener("resize", onViewerResize);
 
 // Drive opens in its own tab and handles access and downloads there.
 function clearMedia() {
-  if (pendingImage) {
-    pendingImage.onload = pendingImage.onerror = null;
-    pendingImage.src = "";
-    pendingImage = null;
-  }
   photo = null;
   pointers.clear();
   lastTap = null;
@@ -405,10 +402,12 @@ function addSkeletons() {
     gallery.append(card);
   }
 }
+let sentinelObserver = null;
 if ("IntersectionObserver" in window) {
-  new IntersectionObserver(entries => {
+  sentinelObserver = new IntersectionObserver(entries => {
     if (entries.some(e => e.isIntersecting) && !sentinel.hidden && !galleryBusy) loadPage(false);
-  }, {rootMargin: "1000px"}).observe(sentinel);
+  }, {rootMargin: "1000px"});
+  sentinelObserver.observe(sentinel);
 }
 
 async function loadPage(reset) {
@@ -453,7 +452,7 @@ async function loadPage(reset) {
 input.addEventListener("change", () => {
   for (const file of input.files) {
     if (!/^(image|video)\//.test(file.type) || !file.size || file.size > MAX_BYTES) {
-      status.textContent = "Skipped " + file.name + " (media files up to 314.6 MB only).";
+      status.textContent = "Skipped " + file.name + " (media files up to 300 MiB only).";
       continue;
     }
     queue.push({file, state: "Ready", offset: 0, started: 0});
@@ -578,4 +577,13 @@ uploadButton.addEventListener("click", async () => {
   if (succeeded) galleryStarted = false;
   renderQueue();
 });
+window.__nkCleanup = () => {
+  clearTimeout(controlsTimer);
+  if (thumbnailObserver) thumbnailObserver.disconnect();
+  if (sentinelObserver) sentinelObserver.disconnect();
+  window.removeEventListener("resize", onViewerResize);
+  if (viewer.open) viewer.close();
+  viewer.remove();
+};
 renderQueue();
+})();
