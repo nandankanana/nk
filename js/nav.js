@@ -1,4 +1,4 @@
-/* Instant client-side navigation across Nandankanana pages.
+/* Instant client-side navigation across Nandankanan pages.
    Keeps the sticky header and rotating mandalas mounted so tab switches
    feel immediate without flickering or reloading the whole page.
    Works with both standard .html URLs and Cloudflare Pages pretty URLs. */

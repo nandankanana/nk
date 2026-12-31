@@ -1,6 +1,6 @@
-# Nandankanana
+# Nandankanan
 
-Official website for **Nandankanana** — a cultural event and magazine community in Fulia, Nadia, West Bengal, India (since 2016).
+Official website for **Nandankanan** — a cultural event and magazine community in Fulia, Nadia, West Bengal, India (since 2016).
 
 Built as a lightweight static site with vanilla HTML, CSS, and JavaScript, backed by Google Apps Script + Google Drive for the media gallery and uploads.
 
