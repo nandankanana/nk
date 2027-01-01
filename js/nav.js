@@ -9,6 +9,9 @@
   const scriptCache = new Map();
   const loadedStyles = new Set();
   let navToken = 0;
+  let scrollSpyRaf = 0;
+  let scrollSpyLockUntil = 0;
+  let scrollSpyActive = false;
 
   function pageKey(rawUrl) {
     const url = new URL(rawUrl, window.location.href);
@@ -38,11 +41,8 @@
     return new URL(link.href, window.location.href);
   }
 
-  function updateActiveNav(targetUrl) {
-    const url = new URL(targetUrl, window.location.href);
-    const target = pageKey(url.href);
-    const isAboutHash = target === "index" && url.hash === "#about";
-
+  function setNavHighlight(mode) {
+    // mode: "home" | "about" | pageKey
     document.querySelectorAll(".site-nav a").forEach((link) => {
       const linkUrl = resolveLinkTarget(link);
       const linkKey = pageKey(linkUrl.href);
@@ -50,12 +50,12 @@
       const linkIsHome = linkKey === "index" && !linkUrl.hash;
 
       let isActive = false;
-      if (isAboutHash) {
+      if (mode === "about") {
         isActive = linkIsAbout;
-      } else if (target === "index") {
+      } else if (mode === "home") {
         isActive = linkIsHome;
       } else {
-        isActive = !linkIsAbout && linkKey === target;
+        isActive = !linkIsAbout && linkKey === mode;
       }
 
       if (isActive) {
@@ -66,8 +66,65 @@
     });
   }
 
-  // Keep active underline in sync on initial load and hash changes (even over file://)
+  function updateActiveNav(targetUrl) {
+    const url = new URL(targetUrl, window.location.href);
+    const target = pageKey(url.href);
+    if (target === "index") {
+      setNavHighlight(url.hash === "#about" ? "about" : "home");
+    } else {
+      setNavHighlight(target);
+    }
+  }
+
+  function checkAboutScrollSpy() {
+    scrollSpyRaf = 0;
+    if (Date.now() < scrollSpyLockUntil) return;
+    if (pageKey(window.location.href) !== "index") return;
+    const about = document.getElementById("about");
+    if (!about) return;
+
+    const header = document.querySelector(".site-header");
+    const headerH = header ? header.getBoundingClientRect().height : 84;
+    const rect = about.getBoundingClientRect();
+    const triggerLine = headerH + window.innerHeight * 0.4;
+    const atBottom =
+      window.scrollY + window.innerHeight >=
+      document.documentElement.scrollHeight - 40;
+
+    setNavHighlight(rect.top <= triggerLine || atBottom ? "about" : "home");
+  }
+
+  function onScrollSpy() {
+    if (scrollSpyRaf) return;
+    scrollSpyRaf = window.requestAnimationFrame(checkAboutScrollSpy);
+  }
+
+  function syncScrollSpy() {
+    const shouldRun =
+      pageKey(window.location.href) === "index" &&
+      !!document.getElementById("about");
+
+    if (shouldRun && !scrollSpyActive) {
+      window.addEventListener("scroll", onScrollSpy, { passive: true });
+      window.addEventListener("resize", onScrollSpy, { passive: true });
+      scrollSpyActive = true;
+    } else if (!shouldRun && scrollSpyActive) {
+      window.removeEventListener("scroll", onScrollSpy);
+      window.removeEventListener("resize", onScrollSpy);
+      if (scrollSpyRaf) {
+        window.cancelAnimationFrame(scrollSpyRaf);
+        scrollSpyRaf = 0;
+      }
+      scrollSpyActive = false;
+    }
+  }
+
+  // Keep active underline in sync on initial load, hash changes, and scroll (even over file://)
   updateActiveNav(window.location.href);
+  syncScrollSpy();
+  if (scrollSpyActive && window.location.hash !== "#about") {
+    checkAboutScrollSpy();
+  }
   window.addEventListener("hashchange", () => {
     updateActiveNav(window.location.href);
   });
@@ -84,6 +141,7 @@
       if (!link) return;
       const url = resolveLinkTarget(link);
       if (pageKey(url.href) === "index") {
+        scrollSpyLockUntil = Date.now() + 700;
         updateActiveNav(url.href);
       }
     });
@@ -209,6 +267,9 @@
 
     // Same logical page (e.g. clicking About or Home while already on / or /index.html)
     if (targetKey === currentKey) {
+      if (targetKey === "index") {
+        scrollSpyLockUntil = Date.now() + 700;
+      }
       updateActiveNav(target.href);
       if (pushHistory && target.hash !== window.location.hash) {
         const nextUrl = new URL(window.location.href);
@@ -306,12 +367,14 @@
       }
 
       root.classList.remove("is-swapping");
+      syncScrollSpy();
       await runScripts(scripts, finalUrl);
 
       // Scroll after page scripts run so layout height is final.
       // Jump straight to target on cross-page hash navigation and re-confirm
       // once fonts/images settle so we land exactly on #about.
       if (target.hash) {
+        scrollSpyLockUntil = Date.now() + 450;
         scrollToHash(target.hash, false);
         window.requestAnimationFrame(() => {
           scrollToHash(target.hash, false);
