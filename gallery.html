@@ -1,10 +1,10 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
-  <title>Nandankanan | Media Collection</title>
+  <title>Gallery | Nandankanan</title>
   <link rel="icon" type="image/png" href="img/icon/nk-logo.png">
   <link rel="stylesheet" href="css/header.css">
   <link rel="stylesheet" href="css/gallery.css" data-nk-style>
@@ -14,6 +14,7 @@
     <div class="img1"><img src="img/mandala.png" alt="" decoding="async"></div>
     <div class="img2"><img src="img/mandala.png" alt="" decoding="async"></div>
   </div>
+
   <header class="site-header">
     <div class="site-header__inner">
       <a class="site-brand" href="index.html" aria-label="Nandankanan Home">
@@ -23,33 +24,33 @@
       <nav class="site-nav" aria-label="Primary">
         <a href="index.html">Home</a>
         <a href="index.html#about">About</a>
-        <a href="nk-media.html">Gallery</a>
-        <a href="UD-page.html">Magazine</a>
+        <a href="gallery.html" aria-current="page">Gallery</a>
+        <a href="magazine.html">Magazine</a>
       </nav>
     </div>
   </header>
 
   <div id="page-root">
-  <div class="page-shell">
-    <div class="page-header">
-      <div class="eyebrow"><span class="eyebrow-line"></span> MEDIA COLLECTION</div>
-      <h1>Nandankanan</h1>
-      <p class="page-description">A collection of photographs and videos, brought together for viewing and preservation.</p>
+    <div class="page-subhead">
+      <h1>Gallery</h1>
+      <p class="subhead-tag">- Memories &amp; Moments</p>
     </div>
 
-    <main>
-      <section id="watchSection" aria-label="Media gallery">
-        <div id="gallery"></div>
+    <main class="gallery-main">
+      <section id="mediaSection" aria-label="Media gallery">
+        <div class="grid" id="grid" aria-label="Photos"></div>
+        <p id="status" role="status" aria-live="polite"></p>
+        <button id="more" type="button" hidden>Load more</button>
       </section>
 
-      <section id="uploadSection" hidden aria-labelledby="uploadHeading">
+      <section id="contributeSection" class="upload-section" hidden aria-labelledby="uploadHeading">
         <h2 id="uploadHeading" class="contribute-heading">Contribute Memories</h2>
 
         <div class="upload-panel">
           <div class="file-picker">
             <label class="picker-label" for="mediaFile">
               <span class="picker-icon" aria-hidden="true">
-                <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M24 32V8m-9 9 9-9 9 9M9 30v8a3 3 0 0 0 3 3h24a3 3 0 0 0 3-3v-8"/>
                 </svg>
               </span>
@@ -57,60 +58,48 @@
               <span>Choose one or more photos or videos</span>
             </label>
             <input type="file" id="mediaFile" accept="image/*,video/*" multiple>
+            <ul id="uploadQueue" class="upload-queue" aria-label="Selected files"></ul>
           </div>
           <p class="file-limit">Maximum file size · 300 MiB per file</p>
-          <button class="submit-button" id="uploadButton" type="button">Upload</button>
+          <progress id="overallProgress" class="overall-progress" max="1" value="0" aria-label="Overall upload progress" hidden></progress>
+          <button class="submit-button" id="uploadButton" type="button" disabled>Upload</button>
           <p id="uploadStatus" role="status" aria-live="polite"></p>
         </div>
       </section>
     </main>
+
+    <nav class="bottom" aria-label="Gallery sections">
+      <button class="tab" type="button" data-tab="image" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m4 18 5-5 3 3 4-6 5 7"/></svg>
+        Photos
+      </button>
+      <button class="tab" type="button" data-tab="video" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>
+        Videos
+      </button>
+      <button class="tab" type="button" data-tab="contribute" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg>
+        Contribute
+      </button>
+    </nav>
+
+    <dialog id="viewer" aria-label="Media viewer">
+      <div class="viewer-layout">
+        <div class="viewer-head">
+          <a id="open-drive" target="_blank" rel="noopener">Open in Drive ↗</a>
+          <button id="close" class="round" type="button" aria-label="Close viewer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5 19 19M19 5 5 19"/></svg></button>
+        </div>
+        <div id="stage"></div>
+        <div class="viewer-foot">
+          <button id="previous" class="round" type="button" aria-label="Previous media"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5 8.5 12 15.5 19"/></svg></button>
+          <button id="next" class="round" type="button" aria-label="Next media"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5 15.5 12 8.5 19"/></svg></button>
+        </div>
+      </div>
+    </dialog>
+
+    <script src="js/gallery.js" data-nk-script></script>
   </div>
 
-  <nav class="bottom-nav" aria-label="Media navigation">
-    <button id="watchTab" type="button" aria-pressed="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/>
-        <rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/>
-      </svg>
-      <span>Gallery</span>
-    </button>
-    <button id="uploadTab" type="button" aria-pressed="false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/>
-      </svg>
-      <span>Contribute</span>
-    </button>
-  </nav>
-
-  <script src="js/gallery.js" data-nk-script></script>
-  <script data-nk-script>
-    // Connect the existing gallery script to the mobile navigation and loading bar.
-    (() => {
-      const galleryTab = document.getElementById("watchTab");
-      const contributeTab = document.getElementById("uploadTab");
-      const gallery = document.getElementById("gallery");
-      const message = gallery.previousElementSibling;
-      message.classList.add("gallery-status");
-      message.setAttribute("role", "status");
-      message.setAttribute("aria-live", "polite");
-      const updateLoading = () => {
-        message.classList.toggle("is-loading", message.textContent.startsWith("Loading"));
-      };
-      new MutationObserver(updateLoading).observe(message, {
-        childList: true, characterData: true, subtree: true
-      });
-      const select = (galleryActive) => {
-        galleryTab.setAttribute("aria-pressed", String(galleryActive));
-        contributeTab.setAttribute("aria-pressed", String(!galleryActive));
-      };
-      galleryTab.addEventListener("click", () => select(true));
-      contributeTab.addEventListener("click", () => select(false));
-      select(true);
-      showTab(true);
-      updateLoading();
-    })();
-  </script>
-  </div>
   <script src="js/nav.js"></script>
 </body>
 </html>

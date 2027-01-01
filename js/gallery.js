@@ -1,589 +1,675 @@
 (() => {
-// Keep the existing media.html IDs and stylesheet.
-const API_URL = "https://script.google.com/macros/s/AKfycbxMpOL6fJh_pkPxlMWQ8FVi3p14al89-SyORprCVnACDLMZLlXHFgbBGZIjECUDoI23/exec";
-const MAX_BYTES = 300 * 1024 * 1024;
-const PARALLEL_UPLOADS = 2;
-const $ = id => document.getElementById(id);
-const input = $("mediaFile");
-const uploadButton = $("uploadButton");
-const status = $("uploadStatus");
-const gallery = $("gallery");
-const galleryMessage = document.createElement("p");
-gallery.before(galleryMessage);
-const queue = [];
-let uploading = false;
+  // Multi-folder read API (nk-media-api.gs)
+  const MEDIA_API_URL =
+    "https://script.google.com/macros/s/AKfycbyxy6Naa3U_4-MLiljttuzDu45ISFh8YN5UUtoz1UxeA6__TNZwnTy0JiZk_cYysG95/exec";
+  // Resumable upload API (gallery-api.gs) — uploads into the 5th folder above.
+  const UPLOAD_API_URL =
+    "https://script.google.com/macros/s/AKfycbxMpOL6fJh_pkPxlMWQ8FVi3p14al89-SyORprCVnACDLMZLlXHFgbBGZIjECUDoI23/exec";
 
-input.multiple = true;
-const queueList = document.createElement("ul");
-queueList.className = "upload-queue";
-queueList.setAttribute("aria-label", "Selected files");
-input.after(queueList);
-const overall = document.createElement("progress");
-overall.max = 1;
-overall.value = 0;
-overall.setAttribute("aria-label", "Overall upload progress");
-status.before(overall);
-const more = document.createElement("button");
-more.textContent = "Load more";
-more.hidden = true;
-gallery.after(more);
-let nextToken = "";
-let galleryStarted = false;
-let galleryBusy = false;
+  // Keep in sync with FOLDER_IDS in nk-media-api.gs.
+  const FOLDER_COUNT = 5;
+  const MAX_BYTES = 300 * 1024 * 1024;
+  const PARALLEL_UPLOADS = 2;
 
-const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-const megabytes = bytes => (bytes / 1000000).toFixed(1) + " MB";
+  const mediaSection = document.getElementById("mediaSection");
+  const contributeSection = document.getElementById("contributeSection");
+  const grid = document.getElementById("grid");
+  const message = document.getElementById("status");
+  const more = document.getElementById("more");
+  const viewer = document.getElementById("viewer");
+  const stage = document.getElementById("stage");
+  const tabs = [...document.querySelectorAll(".tab")];
+  const previous = document.getElementById("previous");
+  const next = document.getElementById("next");
 
-async function apiGet(params) {
-  const url = new URL(API_URL);
-  Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  const data = await response.json();
-  if (!data.success) throw new Error(data.error || "Request failed");
-  return data;
-}
+  const input = document.getElementById("mediaFile");
+  const queueList = document.getElementById("uploadQueue");
+  const overall = document.getElementById("overallProgress");
+  const uploadButton = document.getElementById("uploadButton");
+  const uploadStatus = document.getElementById("uploadStatus");
 
-async function apiPost(data) {
-  const response = await fetch(API_URL, {
-    method: "POST", body: JSON.stringify(data)
-  });
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  const result = await response.json();
-  if (!result.success) {
-    const error = new Error(result.error || "Request failed");
-    error.retryable = result.retryable;
-    throw error;
+  const initialOffsets = () => Array(FOLDER_COUNT).fill(0);
+  let activeTab = "image";
+  let kind = "image";
+  let offsets = initialOffsets();
+  let generation = 0;
+  let busy = false;
+  let failed = false;
+  let items = [];
+  let seen = new Set();
+  let currentId = null;
+  let controller = null;
+  let uploadedSinceLoad = { image: false, video: false };
+
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const megabytes = (bytes) => (bytes / 1000000).toFixed(1) + " MB";
+
+  // ############################## MEDIA VIEWER #############################
+
+  function mediaUrl(params) {
+    const url = new URL(MEDIA_API_URL);
+    Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+    return url;
   }
-  return result;
-}
 
-function showTab(watch) {
-  $("uploadSection").hidden = watch;
-  $("watchSection").hidden = !watch;
-  if (watch && !galleryStarted) loadPage(true);
-}
-window.showTab = showTab;
-$("uploadTab").addEventListener("click", () => showTab(false));
-$("watchTab").addEventListener("click", () => showTab(true));
-more.addEventListener("click", () => loadPage(false));
-
-// Request thumbnails through the gallery script, which can access the folder.
-const thumbnailJobs = [];
-const thumbnailValues = new Map();
-const thumbnailPending = new Map();
-let thumbnailWorkers = 0;
-function queueThumbnail(file, img) {
-  if (thumbnailValues.has(file.id)) { img.src = thumbnailValues.get(file.id); return; }
-  if (thumbnailPending.has(file.id)) return;
-  thumbnailPending.set(file.id, true);
-  thumbnailJobs.push({file, img});
-  pumpThumbnails();
-}
-function pumpThumbnails() {
-  while (thumbnailWorkers < 3 && thumbnailJobs.length) {
-    const batch = thumbnailJobs.splice(0, 4);
-    thumbnailWorkers++;
-    apiGet({action: "thumbs", ids: batch.map(job => job.file.id).join(",")})
-      .then(data => {
-        for (const {file, img} of batch) {
-          const src = data.thumbs && data.thumbs[file.id];
-          if (src) { thumbnailValues.set(file.id, src); img.src = src; }
-          else { img.parentElement?.classList.remove("is-loading"); }
-        }
-      })
-      .catch(() => batch.forEach(({img}) => img.parentElement?.classList.remove("is-loading")))
-      .finally(() => {
-        batch.forEach(({file}) => thumbnailPending.delete(file.id));
-        thumbnailWorkers--;
-        pumpThumbnails();
-      });
+  async function requestMedia(params, signal) {
+    const response = await fetch(mediaUrl(params), { signal });
+    if (!response.ok) throw new Error("Request failed");
+    const data = await response.json();
+    if (!data.success) throw new Error(data.error || "Request failed");
+    return data;
   }
-}
-const thumbnailObserver = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
-  for (const entry of entries) {
-    if (!entry.isIntersecting) continue;
-    thumbnailObserver.unobserve(entry.target);
-    const item = mediaEntries.find(item => item.image.parentElement === entry.target);
-    if (item) queueThumbnail(item.file, item.image);
-  }
-}, {rootMargin: "700px"}) : null;
-function driveFileUrl(file, preview) {
-  const url = new URL("https://drive.google.com/file/d/" +
-    encodeURIComponent(file.id) + (preview ? "/preview" : "/view"));
-  if (file.resourceKey) url.searchParams.set("resourcekey", file.resourceKey);
-  return url.href;
-}
 
-const viewer = document.createElement("dialog");
-viewer.className = "media-viewer";
-viewer.setAttribute("aria-label", "Media viewer");
-const viewerActions = document.createElement("div");
-viewerActions.className = "viewer-actions";
-const driveViewer = document.createElement("a");
-driveViewer.className = "viewer-download";
-driveViewer.textContent = "Open in Drive";
-driveViewer.target = "_blank";
-driveViewer.rel = "noopener";
-const closeViewer = document.createElement("button");
-closeViewer.type = "button";
-closeViewer.className = "viewer-close";
+  const playIcon =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4 13 8-13 8z"/></svg>';
+  const photoIcon =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m4 18 5-5 3 3 4-6 5 7"/></svg>';
 
-closeViewer.setAttribute("aria-label", "Close viewer");
-const player = document.createElement("div");
-player.className = "viewer-stage";
-const viewerNotice = document.createElement("p");
-viewerNotice.className = "viewer-notice";
-viewerNotice.setAttribute("role", "status");
-viewerNotice.hidden = true;
-const mediaEntries = [];
-const viewerNav = document.createElement("div");
-viewerNav.className = "viewer-navigation";
-function navigationButton(label, symbol, direction) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.setAttribute("aria-label", label);
-  button.className = direction < 0 ? "viewer-previous" : "viewer-next";
-  let revealOnly = false;
-  button.addEventListener("pointerdown", event => {
-    revealOnly = event.pointerType !== "mouse" && !viewer.classList.contains("controls-visible");
-  });
-  button.onclick = () => {
-    if (revealOnly) { revealOnly = false; showViewerControls(); return; }
-    navigateMedia(direction);
-  };
-  return button;
-}
-const previousMedia = navigationButton("Previous media", "‹", -1);
-const nextMedia = navigationButton("Next media", "›", 1);
-viewerNav.append(previousMedia, nextMedia);
-viewerActions.append(driveViewer, closeViewer);
-viewer.append(player, viewerNav, viewerActions, viewerNotice);
-document.body.append(viewer);
-closeViewer.autofocus = true;
-closeViewer.onclick = () => viewer.close();
-
-// Keep navigation available during interaction, then let it fade away.
-let controlsTimer;
-function showViewerControls() {
-  if (!viewer.open) return;
-  viewer.classList.add("controls-visible");
-  clearTimeout(controlsTimer);
-  controlsTimer = setTimeout(() => viewer.classList.remove("controls-visible"), 1700);
-}
-viewer.addEventListener("pointermove", event => {
-  if (event.pointerType === "mouse") showViewerControls();
-});
-viewer.addEventListener("pointerenter", event => {
-  if (event.pointerType === "mouse") showViewerControls();
-});
-viewer.addEventListener("pointerdown", showViewerControls);
-viewer.addEventListener("focusin", showViewerControls);
-
-let currentFile = null;
-let currentIndex = -1;
-let photo = null;
-let scale = 1;
-let fitWidth = 0;
-let fitHeight = 0;
-let lastTap = null;
-const pointers = new Map();
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-
-function showViewerNotice(message) {
-  viewerNotice.textContent = message;
-  viewerNotice.hidden = !message;
-}
-
-// Fit the whole photo inside the viewport, then center it on the canvas.
-function fitPhoto() {
-  if (!photo || !photo.naturalWidth || !player.clientWidth || !player.clientHeight) return;
-  const ratio = Math.min(player.clientWidth / photo.naturalWidth,
-    player.clientHeight / photo.naturalHeight);
-  fitWidth = photo.naturalWidth * ratio;
-  fitHeight = photo.naturalHeight * ratio;
-  scale = 1;
-  photo.style.width = fitWidth + "px";
-  photo.style.height = fitHeight + "px";
-  player.scrollTo(0, 0);
-}
-function scalePhoto(next, x, y) {
-  if (!photo || !fitWidth) return;
-  const before = photo.getBoundingClientRect();
-  const fx = clamp((x - before.left) / before.width, 0, 1);
-  const fy = clamp((y - before.top) / before.height, 0, 1);
-  scale = clamp(next, 1, 5);
-  photo.style.width = fitWidth * scale + "px";
-  photo.style.height = fitHeight * scale + "px";
-  const after = photo.getBoundingClientRect();
-  player.scrollLeft += after.left + fx * after.width - x;
-  player.scrollTop += after.top + fy * after.height - y;
-}
-function pointerPair() {
-  const [a, b] = Array.from(pointers.values());
-  if (!a || !b) return null;
-  return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2,
-    distance: Math.hypot(a.x - b.x, a.y - b.y)};
-}
-player.addEventListener("pointerdown", event => {
-  if (!photo || (event.pointerType === "mouse" && event.button !== 0)) return;
-  event.preventDefault();
-  pointers.set(event.pointerId, {x: event.clientX, y: event.clientY,
-    startX: event.clientX, startY: event.clientY, moved: false});
-  if (pointers.size > 1) pointers.forEach(p => { p.moved = true; p.multi = true; });
-  player.setPointerCapture(event.pointerId);
-});
-player.addEventListener("pointermove", event => {
-  const point = pointers.get(event.pointerId);
-  if (!point || !photo) return;
-  event.preventDefault();
-  const before = pointerPair();
-  const dx = event.clientX - point.x;
-  const dy = event.clientY - point.y;
-  point.x = event.clientX;
-  point.y = event.clientY;
-  if (Math.hypot(point.x - point.startX, point.y - point.startY) > 6) point.moved = true;
-  const after = pointerPair();
-  if (before && after && before.distance > 0) {
-    scalePhoto(scale * after.distance / before.distance, before.x, before.y);
-    player.scrollLeft -= after.x - before.x;
-    player.scrollTop -= after.y - before.y;
-  } else if (scale > 1) {
-    player.scrollLeft -= dx;
-    player.scrollTop -= dy;
-  }
-});
-function endPointer(event, cancelled) {
-  const point = pointers.get(event.pointerId);
-  if (!point) return;
-  pointers.delete(event.pointerId);
-  const dx = event.clientX - point.startX;
-  const dy = event.clientY - point.startY;
-  if (!cancelled && !point.multi && !pointers.size && scale === 1 &&
-      Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-    lastTap = null;
-    navigateMedia(dx < 0 ? 1 : -1);
-    return;
-  }
-  if (cancelled || point.moved || pointers.size) { lastTap = null; return; }
-  const now = Date.now();
-  if (lastTap && now - lastTap.time < 320 &&
-      Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 30) {
-    scalePhoto(scale > 1 ? 1 : 2.5, event.clientX, event.clientY);
-    lastTap = null;
-  } else {
-    lastTap = {time: now, x: event.clientX, y: event.clientY};
-  }
-}
-player.addEventListener("pointerup", e => endPointer(e, false));
-player.addEventListener("pointercancel", e => endPointer(e, true));
-player.addEventListener("wheel", event => {
-  if (photo && event.ctrlKey) {
-    event.preventDefault();
-    scalePhoto(scale * Math.exp(-event.deltaY * .01), event.clientX, event.clientY);
-  }
-}, {passive: false});
-const onViewerResize = () => { if (viewer.open && photo) fitPhoto(); };
-window.addEventListener("resize", onViewerResize);
-
-// Drive opens in its own tab and handles access and downloads there.
-function clearMedia() {
-  photo = null;
-  pointers.clear();
-  lastTap = null;
-  scale = 1;
-  fitWidth = fitHeight = 0;
-  player.replaceChildren();
-  player.className = "viewer-stage";
-  showViewerNotice("");
-}
-viewer.addEventListener("close", () => {
-  clearTimeout(controlsTimer);
-  viewer.classList.remove("controls-visible");
-  clearMedia();
-  document.body.classList.remove("viewer-open");
-  currentFile = null;
-  currentIndex = -1;
-});
-function navigateMedia(direction) {
-  const entry = mediaEntries[currentIndex + direction];
-  if (!entry) return;
-  openMedia(entry.file, entry.image.getAttribute("src") || "");
-}
-function openMedia(file, thumbnail) {
-  clearMedia();
-  currentFile = file;
-  currentIndex = mediaEntries.findIndex(entry => entry.file.id === file.id);
-  previousMedia.hidden = currentIndex <= 0;
-  nextMedia.hidden = currentIndex < 0 || currentIndex >= mediaEntries.length - 1;
-  driveViewer.href = driveFileUrl(file, false);
-  if (!viewer.open) viewer.showModal();
-  showViewerControls();
-  document.body.classList.add("viewer-open");
-  if (file.mimeType.startsWith("video/")) {
-    player.className = "viewer-stage has-video";
-    const preview = document.createElement("iframe");
-    preview.className = "drive-preview";
-    preview.title = "Video preview";
-    preview.allow = "autoplay; fullscreen";
-    preview.allowFullscreen = true;
-    preview.src = driveFileUrl(file, true);
-    player.append(preview);
-    return;
-  }
-  player.className = "viewer-stage has-photo";
-  const canvas = document.createElement("div");
-  canvas.className = "viewer-canvas";
-  photo = document.createElement("img");
-  photo.className = "viewer-media";
-  photo.alt = "Opened photo";
-  photo.draggable = false;
-  photo.onload = () => requestAnimationFrame(fitPhoto);
-  canvas.append(photo);
-  player.append(canvas);
-  if (thumbnail) photo.src = thumbnail;
-  const openedPhoto = photo;
-  if (!thumbnail) {
-    apiGet({action: "thumbs", ids: file.id}).then(data => {
-      if (photo === openedPhoto && data.thumbs[file.id]) openedPhoto.src = data.thumbs[file.id];
-      else if (photo === openedPhoto) showViewerNotice("Photo unavailable. Open in Drive to view it.");
-    }).catch(() => { if (photo === openedPhoto) showViewerNotice("Photo unavailable. Open in Drive to view it."); });
-  }
-}
-
-function addCard(file) {
-  const card = document.createElement("article");
-  const open = document.createElement("button");
-  const isVideo = file.mimeType.startsWith("video/");
-  open.type = "button";
-  open.setAttribute("aria-label", (isVideo ? "Open video " : "Open photo ") + file.name);
-  const img = document.createElement("img");
-  img.alt = "";
-  img.dataset.fileId = file.id;
-  // The observer already delays thumbnail requests until cards are near view.
-  // Eager decoding here lets hidden images finish loading and reveal themselves.
-  img.loading = "eager";
-  img.decoding = "async";
-  img.hidden = true;
-  img.onload = () => { img.hidden = false; open.classList.remove("is-loading"); };
-  img.onerror = () => {
-    img.hidden = true;
-    img.removeAttribute("src");
-    open.classList.remove("is-loading");
-  };
-  open.classList.add("is-loading");
-  open.append(img);
-  if (isVideo) {
-    const label = document.createElement("span");
-    label.textContent = "Video";
-    open.append(label);
-  }
-  mediaEntries.push({file, image: img});
-  open.onclick = () => openMedia(file, img.getAttribute("src") || "");
-  card.append(open);
-  gallery.insertBefore(card, gallery.querySelector(".gallery-skeleton") || null);
-  if (thumbnailObserver && mediaEntries.length > 3) thumbnailObserver.observe(img.parentElement);
-  else queueThumbnail(file, img);
-}
-
-const sentinel = document.createElement("div");
-sentinel.className = "gallery-sentinel";
-sentinel.hidden = true;
-more.after(sentinel);
-function clearSkeletons() {
-  gallery.querySelectorAll(".gallery-skeleton").forEach(el => el.remove());
-}
-function addSkeletons() {
-  clearSkeletons();
-  for (let i = 0; i < 9; i++) {
-    const card = document.createElement("article");
-    card.className = "gallery-skeleton";
-    card.setAttribute("aria-hidden", "true");
-    gallery.append(card);
-  }
-}
-let sentinelObserver = null;
-if ("IntersectionObserver" in window) {
-  sentinelObserver = new IntersectionObserver(entries => {
-    if (entries.some(e => e.isIntersecting) && !sentinel.hidden && !galleryBusy) loadPage(false);
-  }, {rootMargin: "1000px"});
-  sentinelObserver.observe(sentinel);
-}
-
-async function loadPage(reset) {
-  if (galleryBusy) return;
-  galleryBusy = true;
-  sentinel.hidden = true;
-  more.disabled = true;
-  more.hidden = true;
-  if (reset) {
-    gallery.replaceChildren();
-    mediaEntries.length = 0;
-    nextToken = "";
-    galleryStarted = false;
-  }
-  addSkeletons();
-  galleryMessage.textContent = "";
-  try {
-    const params = {action: "gallery"};
-    if (nextToken) params.pageToken = nextToken;
-    const data = await apiGet(params);
-    const existing = new Set(mediaEntries.map(entry => entry.file.id));
-    (data.files || []).forEach(file => {
-      if (!existing.has(file.id)) { existing.add(file.id); addCard(file); }
-    });
-    nextToken = data.nextPageToken || "";
-    galleryStarted = true;
-    more.textContent = "Load more";
-    more.hidden = !nextToken;
-    galleryMessage.textContent = mediaEntries.length ? "" : "No media yet.";
-  } catch (error) {
-    galleryMessage.textContent = "Gallery failed: " + error.message;
-    more.textContent = "Retry";
-    more.hidden = false;
-  } finally {
-    clearSkeletons();
-    galleryBusy = false;
-    more.disabled = false;
-    sentinel.hidden = !nextToken || !more.textContent.includes("Load more");
-  }
-}
-
-input.addEventListener("change", () => {
-  for (const file of input.files) {
-    if (!/^(image|video)\//.test(file.type) || !file.size || file.size > MAX_BYTES) {
-      status.textContent = "Skipped " + file.name + " (media files up to 300 MiB only).";
-      continue;
+  function skeletons() {
+    grid.querySelectorAll(".skeleton").forEach((el) => el.remove());
+    for (let i = 0; i < 14; i += 1) {
+      const el = document.createElement("div");
+      el.className = "skeleton";
+      el.setAttribute("aria-hidden", "true");
+      grid.append(el);
     }
-    queue.push({file, state: "Ready", offset: 0, started: 0});
   }
-  input.value = "";
-  renderQueue();
-});
 
-function renderQueue() {
-  queueList.replaceChildren();
-  const total = queue.reduce((sum, item) => sum + item.file.size, 0);
-  overall.max = total || 1;
-  overall.value = queue.reduce((sum, item) => sum + item.offset, 0);
-  for (const item of queue) {
-    const row = document.createElement("li");
-    const text = document.createElement("span");
-    text.textContent = item.file.name + " · " + megabytes(item.file.size) + " · " + item.state;
-    const progress = document.createElement("progress");
-    progress.max = item.file.size;
-    progress.value = item.offset;
-    const remove = document.createElement("button");
-    remove.textContent = "Remove";
-    remove.disabled = uploading;
-    remove.onclick = () => { queue.splice(queue.indexOf(item), 1); renderQueue(); };
-    row.append(text, " ", progress, " ", remove);
-    queueList.append(row);
+  function thumbnailUrl(file, size) {
+    const url = new URL("https://drive.google.com/thumbnail");
+    url.searchParams.set("id", file.id);
+    url.searchParams.set("sz", "w" + size);
+    if (file.resourceKey) url.searchParams.set("resourcekey", file.resourceKey);
+    return url.href;
   }
-  input.disabled = uploading;
-  uploadButton.disabled = uploading || !queue.some(x => x.state !== "Done");
-}
 
-function toBase64(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result.split(",")[1]);
-    reader.onerror = () => reject(new Error("Could not read file"));
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function uploadOne(item) {
-  const file = item.file;
-  item.state = "Starting";
-  renderQueue();
-  let session = item.session;
-  if (session) {
-    const current = await apiPost({action: "status", uploadId: session.uploadId});
-    item.offset = current.offset;
-    if (current.done) { item.state = "Done"; return; }
-  } else {
-    session = await apiPost({
-      action: "begin", name: file.name, mimeType: file.type, size: file.size
-    });
-    item.session = session;
-    item.offset = 0;
+  function setThumb(tile, file) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = grid.children.length < 16 ? "eager" : "lazy";
+    img.decoding = "async";
+    img.onload = () => tile.classList.remove("loading");
+    img.onerror = () => {
+      img.remove();
+      tile.classList.remove("loading");
+    };
+    tile.append(img);
+    img.src = file.thumbnail || thumbnailUrl(file, 400);
   }
-  const initialOffset = item.offset;
-  item.started = Date.now();
-  while (item.offset < file.size) {
-    const start = item.offset;
-    const blob = file.slice(start, Math.min(start + session.chunkBytes, file.size));
-    const base64 = await toBase64(blob);
-    let result;
-    try {
-      result = await apiPost({action: "chunk", uploadId: session.uploadId, offset: start, base64});
-    } catch (error) {
-      if (error.retryable === false) throw error;
-      // Ask Drive what it received before resending after a connection failure.
-      let lastError = error;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        await delay(1000 * Math.pow(2, attempt));
+
+  function addTile(file, folder, rank, version) {
+    if (seen.has(file.id)) return;
+    seen.add(file.id);
+    const tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = "tile loading";
+    tile.setAttribute(
+      "aria-label",
+      (kind === "image" ? "Open photo " : "Play video ") + file.name,
+    );
+    tile.media = { ...file, folder, rank, version };
+    const icon = document.createElement("span");
+    icon.className = kind === "video" ? "play" : "placeholder";
+    icon.innerHTML = kind === "video" ? playIcon : photoIcon;
+    tile.append(icon);
+    tile.onclick = () => openMedia(file.id);
+    const before = [...grid.querySelectorAll(".tile")].find(
+      (t) => t.media.rank > rank,
+    );
+    grid.insertBefore(tile, before || grid.querySelector(".skeleton") || null);
+    items.push(tile.media);
+    items.sort((a, b) => a.rank - b.rank);
+    setThumb(tile, file);
+  }
+
+  async function loadMedia() {
+    if (busy || activeTab === "contribute") return;
+    const run = generation;
+    busy = true;
+    failed = false;
+    more.hidden = true;
+    message.classList.remove("empty-video");
+    message.textContent = "";
+    skeletons();
+    const folders = offsets.flatMap((offset, index) =>
+      offset === null ? [] : [index],
+    );
+    await Promise.all(
+      folders.map(async (folder) => {
+        const start = offsets[folder];
         try {
-          result = await apiPost({action: "status", uploadId: session.uploadId});
-          break;
-        } catch (e) { lastError = e; }
-      }
-      if (!result) throw lastError;
-      if (result.offset === start && (item.retries || 0) >= 3) throw error;
-      if (result.offset === start) item.retries = (item.retries || 0) + 1;
+          const data = await requestMedia(
+            { mode: "list", folder, kind, offset: start },
+            controller.signal,
+          );
+          if (run !== generation) return;
+          offsets[folder] = data.nextOffset == null ? null : data.nextOffset;
+          (data.files || []).forEach((file, i) =>
+            addTile(
+              file,
+              folder,
+              (start + i) * FOLDER_COUNT + folder,
+              data.version || 1,
+            ),
+          );
+        } catch (_) {
+          if (run === generation) failed = true;
+        }
+      }),
+    );
+    if (run !== generation) return;
+    grid.querySelectorAll(".skeleton").forEach((el) => el.remove());
+    busy = false;
+    const remaining = offsets.some((o) => o !== null);
+    const empty = !failed && !items.length && !remaining;
+    message.classList.toggle("empty-video", empty && kind === "video");
+    message.textContent = failed
+      ? "Some folders could not load. Please retry."
+      : empty
+        ? kind === "video"
+          ? "Sorry :("
+          : "No media found."
+        : "";
+    more.textContent = failed ? "Retry" : "Load more";
+    more.hidden = !remaining;
+    if (remaining && !failed && !items.length) {
+      setTimeout(() => {
+        if (run === generation) loadMedia();
+      }, 100);
     }
-    if (result.offset < start || result.offset > file.size) throw new Error("Unexpected upload offset");
-    if (result.offset > start) item.retries = 0;
-    else {
-      item.retries = (item.retries || 0) + 1;
-      if (item.retries > 3) throw new Error("Upload made no progress. Try again.");
-      await delay(1000 * item.retries);
-    }
-    item.offset = result.offset;
-    const seconds = Math.max(1, (Date.now() - item.started) / 1000);
-    const rate = (item.offset - initialOffset) / seconds;
-    const eta = rate ? Math.ceil((file.size - item.offset) / rate) : 0;
-    item.state = megabytes(rate) + "/s · ~" + eta + "s left";
-    renderQueue();
-    if (result.done) { item.state = "Done"; item.offset = file.size; return; }
-    if (item.offset === file.size) throw new Error("Drive has not confirmed completion");
   }
-}
 
-uploadButton.addEventListener("click", async () => {
-  if (uploading) return;
-  const jobs = queue.filter(x => x.state !== "Done");
-  if (!jobs.length) return;
-  uploading = true;
-  let index = 0;
-  let finished = 0;
-  renderQueue();
-  async function worker() {
-    while (index < jobs.length) {
-      const item = jobs[index++];
-      try { await uploadOne(item); }
-      catch (error) { item.state = "Failed: " + error.message; }
-      finished++;
-      status.textContent = finished + " of " + jobs.length + " finished";
-      renderQueue();
+  more.onclick = loadMedia;
+
+  let moreObserver = null;
+  if ("IntersectionObserver" in window) {
+    moreObserver = new IntersectionObserver(
+      (entries) => {
+        if (
+          activeTab !== "contribute" &&
+          entries.some((e) => e.isIntersecting) &&
+          !more.hidden &&
+          !failed
+        ) {
+          loadMedia();
+        }
+      },
+      { rootMargin: "1200px" },
+    );
+    moreObserver.observe(more);
+  }
+
+  function selectTab(value) {
+    activeTab = value;
+    tabs.forEach((tab) =>
+      tab.setAttribute("aria-pressed", String(tab.dataset.tab === value)),
+    );
+    window.scrollTo(0, 0);
+
+    if (value === "contribute") {
+      mediaSection.hidden = true;
+      contributeSection.hidden = false;
+      return;
+    }
+
+    contributeSection.hidden = true;
+    mediaSection.hidden = false;
+
+    if (value !== kind || uploadedSinceLoad[value] || !items.length) {
+      generation += 1;
+      if (controller) controller.abort();
+      controller = new AbortController();
+      kind = value;
+      offsets = initialOffsets();
+      items = [];
+      seen = new Set();
+      busy = false;
+      failed = false;
+      uploadedSinceLoad[value] = false;
+      grid.replaceChildren();
+      grid.setAttribute("aria-label", kind === "image" ? "Photos" : "Videos");
+      loadMedia();
     }
   }
-  status.textContent = "Uploading...";
-  await Promise.all(Array.from({length: Math.min(PARALLEL_UPLOADS, jobs.length)}, worker));
-  uploading = false;
-  const succeeded = jobs.filter(x => x.state === "Done").length;
-  status.textContent = succeeded + " uploaded, " + (jobs.length - succeeded) + " failed.";
-  if (succeeded) galleryStarted = false;
+
+  tabs.forEach((tab) => {
+    tab.onclick = () => {
+      if (tab.dataset.tab !== activeTab) selectTab(tab.dataset.tab);
+    };
+  });
+
+  // ############################### LIGHTBOX ################################
+
+  function driveUrl(file, preview) {
+    const url = new URL(
+      "https://drive.google.com/file/d/" +
+        encodeURIComponent(file.id) +
+        (preview ? "/preview" : "/view"),
+    );
+    if (file.resourceKey) url.searchParams.set("resourcekey", file.resourceKey);
+    return url.href;
+  }
+
+  let controlsTimer;
+  let activePhoto = null;
+  let zoom = 1;
+  let panX = 0;
+  let panY = 0;
+  let lastTap = null;
+  const pointers = new Map();
+
+  function showControls() {
+    if (!viewer.open) return;
+    viewer.classList.add("controls-visible");
+    clearTimeout(controlsTimer);
+    controlsTimer = setTimeout(
+      () => viewer.classList.remove("controls-visible"),
+      2000,
+    );
+  }
+
+  function resetZoom() {
+    activePhoto = null;
+    zoom = 1;
+    panX = 0;
+    panY = 0;
+    lastTap = null;
+    pointers.clear();
+  }
+
+  function drawZoom() {
+    if (!activePhoto) return;
+    const width = stage.clientWidth;
+    const height = stage.clientHeight;
+    const nw = activePhoto.naturalWidth;
+    const nh = activePhoto.naturalHeight;
+    if (nw && nh) {
+      const fit = Math.min(width / nw, height / nh);
+      const maxX = Math.max(0, (nw * fit * zoom - width) / 2);
+      const maxY = Math.max(0, (nh * fit * zoom - height) / 2);
+      panX = Math.max(-maxX, Math.min(maxX, panX));
+      panY = Math.max(-maxY, Math.min(maxY, panY));
+    }
+    activePhoto.style.transform =
+      "translate(" + panX + "px," + panY + "px) scale(" + zoom + ")";
+  }
+
+  function zoomAt(value, x, y) {
+    const rect = stage.getBoundingClientRect();
+    const cx = x - rect.left - rect.width / 2;
+    const cy = y - rect.top - rect.height / 2;
+    const nextZoom = Math.max(1, Math.min(5, value));
+    panX = cx - ((cx - panX) * nextZoom) / zoom;
+    panY = cy - ((cy - panY) * nextZoom) / zoom;
+    zoom = nextZoom;
+    drawZoom();
+  }
+
+  function pair() {
+    const [a, b] = [...pointers.values()];
+    if (!a || !b) return null;
+    return {
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+      d: Math.hypot(a.x - b.x, a.y - b.y),
+    };
+  }
+
+  function openMedia(id) {
+    const index = items.findIndex((file) => file.id === id);
+    if (index < 0) return;
+    const file = items[index];
+    currentId = id;
+    resetZoom();
+    previous.disabled = index === 0;
+    next.disabled = index === items.length - 1;
+    document.getElementById("open-drive").href = driveUrl(file, false);
+    stage.replaceChildren();
+    stage.className = kind === "image" ? "has-photo" : "has-video";
+    const spinner = document.createElement("div");
+    spinner.className = "spinner";
+    spinner.setAttribute("aria-label", "Loading media");
+    if (kind === "video") {
+      const frame = document.createElement("iframe");
+      frame.title = "Google Drive video player";
+      frame.allow = "autoplay; fullscreen; encrypted-media";
+      frame.allowFullscreen = true;
+      frame.onload = () => spinner.remove();
+      frame.src = driveUrl(file, true);
+      stage.append(frame, spinner);
+    } else {
+      const image = document.createElement("img");
+      activePhoto = image;
+      image.alt = file.name;
+      image.draggable = false;
+      image.onload = () => spinner.remove();
+      image.onerror = () => {
+        spinner.remove();
+        image.alt = "Photo unavailable. Open in Drive.";
+      };
+      image.src = thumbnailUrl(file, 2000);
+      stage.append(image, spinner);
+    }
+    if (!viewer.open) viewer.showModal();
+    showControls();
+  }
+
+  function move(direction) {
+    showControls();
+    const index = items.findIndex((file) => file.id === currentId);
+    if (index >= 0 && items[index + direction]) {
+      openMedia(items[index + direction].id);
+    }
+  }
+
+  previous.onclick = () => move(-1);
+  next.onclick = () => move(1);
+  document.getElementById("close").onclick = () => viewer.close();
+  viewer.addEventListener("close", () => {
+    currentId = null;
+    resetZoom();
+    clearTimeout(controlsTimer);
+    viewer.classList.remove("controls-visible");
+    stage.replaceChildren();
+  });
+  viewer.addEventListener("keydown", (event) => {
+    showControls();
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      move(-1);
+    }
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      move(1);
+    }
+  });
+  viewer.addEventListener("pointerdown", showControls);
+  viewer.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "mouse") showControls();
+  });
+  viewer.addEventListener("focusin", showControls);
+
+  stage.addEventListener("pointerdown", (e) => {
+    if (!activePhoto || (e.pointerType === "mouse" && e.button !== 0)) return;
+    e.preventDefault();
+    pointers.set(e.pointerId, {
+      x: e.clientX,
+      y: e.clientY,
+      sx: e.clientX,
+      sy: e.clientY,
+      moved: false,
+    });
+    if (pointers.size > 1) pointers.forEach((p) => { p.multi = true; });
+    stage.setPointerCapture(e.pointerId);
+  });
+
+  stage.addEventListener("pointermove", (e) => {
+    const point = pointers.get(e.pointerId);
+    if (!point || !activePhoto) return;
+    const before = pair();
+    const dx = e.clientX - point.x;
+    const dy = e.clientY - point.y;
+    point.x = e.clientX;
+    point.y = e.clientY;
+    if (Math.hypot(point.x - point.sx, point.y - point.sy) > 8) {
+      point.moved = true;
+    }
+    const after = pair();
+    if (before && after && before.d > 0) {
+      zoomAt((zoom * after.d) / before.d, before.x, before.y);
+      panX += after.x - before.x;
+      panY += after.y - before.y;
+      drawZoom();
+    } else if (zoom > 1) {
+      panX += dx;
+      panY += dy;
+      drawZoom();
+    }
+  });
+
+  function endPointer(e, cancelled) {
+    const point = pointers.get(e.pointerId);
+    if (!point) return;
+    pointers.delete(e.pointerId);
+    if (cancelled || point.multi || pointers.size) {
+      lastTap = null;
+      return;
+    }
+    const dx = e.clientX - point.sx;
+    const dy = e.clientY - point.sy;
+    if (zoom === 1 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      lastTap = null;
+      move(dx < 0 ? 1 : -1);
+      return;
+    }
+    if (point.moved) {
+      lastTap = null;
+      return;
+    }
+    const now = Date.now();
+    if (
+      lastTap &&
+      now - lastTap.time < 320 &&
+      Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 32
+    ) {
+      zoomAt(zoom > 1 ? 1 : 2.5, e.clientX, e.clientY);
+      lastTap = null;
+    } else {
+      lastTap = { time: now, x: e.clientX, y: e.clientY };
+    }
+  }
+
+  stage.addEventListener("pointerup", (e) => endPointer(e, false));
+  stage.addEventListener("pointercancel", (e) => endPointer(e, true));
+  stage.addEventListener(
+    "wheel",
+    (e) => {
+      if (activePhoto && e.ctrlKey) {
+        e.preventDefault();
+        zoomAt(zoom * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+        showControls();
+      }
+    },
+    { passive: false },
+  );
+  window.addEventListener("resize", drawZoom);
+
+  // ########################### CONTRIBUTE / UPLOAD #########################
+
+  const queue = [];
+  let uploading = false;
+
+  async function apiPost(data) {
+    const response = await fetch(UPLOAD_API_URL, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const result = await response.json();
+    if (!result.success) {
+      const error = new Error(result.error || "Request failed");
+      error.retryable = result.retryable;
+      throw error;
+    }
+    return result;
+  }
+
+  function renderQueue() {
+    queueList.replaceChildren();
+    const total = queue.reduce((sum, item) => sum + item.file.size, 0);
+    overall.max = total || 1;
+    overall.value = queue.reduce((sum, item) => sum + item.offset, 0);
+    overall.hidden = !queue.length;
+    for (const item of queue) {
+      const row = document.createElement("li");
+      const text = document.createElement("span");
+      text.textContent =
+        item.file.name + " · " + megabytes(item.file.size) + " · " + item.state;
+      const progress = document.createElement("progress");
+      progress.max = item.file.size;
+      progress.value = item.offset;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Remove";
+      remove.disabled = uploading;
+      remove.onclick = () => {
+        queue.splice(queue.indexOf(item), 1);
+        renderQueue();
+      };
+      row.append(text, remove, progress);
+      queueList.append(row);
+    }
+    input.disabled = uploading;
+    uploadButton.disabled = uploading || !queue.some((x) => x.state !== "Done");
+  }
+
+  input.addEventListener("change", () => {
+    uploadStatus.textContent = "";
+    for (const file of input.files) {
+      if (!/^(image|video)\//.test(file.type) || !file.size || file.size > MAX_BYTES) {
+        uploadStatus.textContent =
+          "Skipped " + file.name + " (media files up to 300 MiB only).";
+        continue;
+      }
+      queue.push({ file, state: "Ready", offset: 0, started: 0 });
+    }
+    input.value = "";
+    renderQueue();
+  });
+
+  function toBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = () => reject(new Error("Could not read file"));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function uploadOne(item) {
+    const file = item.file;
+    item.state = "Starting";
+    renderQueue();
+    let session = item.session;
+    if (session) {
+      const current = await apiPost({ action: "status", uploadId: session.uploadId });
+      item.offset = current.offset;
+      if (current.done) {
+        item.state = "Done";
+        return;
+      }
+    } else {
+      session = await apiPost({
+        action: "begin",
+        name: file.name,
+        mimeType: file.type,
+        size: file.size,
+      });
+      item.session = session;
+      item.offset = 0;
+    }
+    const initialOffset = item.offset;
+    item.started = Date.now();
+    while (item.offset < file.size) {
+      const start = item.offset;
+      const blob = file.slice(start, Math.min(start + session.chunkBytes, file.size));
+      const base64 = await toBase64(blob);
+      let result;
+      try {
+        result = await apiPost({
+          action: "chunk",
+          uploadId: session.uploadId,
+          offset: start,
+          base64,
+        });
+      } catch (error) {
+        if (error.retryable === false) throw error;
+        let lastError = error;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          await delay(1000 * Math.pow(2, attempt));
+          try {
+            result = await apiPost({ action: "status", uploadId: session.uploadId });
+            break;
+          } catch (e) {
+            lastError = e;
+          }
+        }
+        if (!result) throw lastError;
+        if (result.offset === start && (item.retries || 0) >= 3) throw error;
+        if (result.offset === start) item.retries = (item.retries || 0) + 1;
+      }
+      if (result.offset < start || result.offset > file.size) {
+        throw new Error("Unexpected upload offset");
+      }
+      if (result.offset > start) {
+        item.retries = 0;
+      } else {
+        item.retries = (item.retries || 0) + 1;
+        if (item.retries > 3) throw new Error("Upload made no progress. Try again.");
+        await delay(1000 * item.retries);
+      }
+      item.offset = result.offset;
+      const seconds = Math.max(1, (Date.now() - item.started) / 1000);
+      const rate = (item.offset - initialOffset) / seconds;
+      const eta = rate ? Math.ceil((file.size - item.offset) / rate) : 0;
+      item.state = megabytes(rate) + "/s · ~" + eta + "s left";
+      renderQueue();
+      if (result.done) {
+        item.state = "Done";
+        item.offset = file.size;
+        return;
+      }
+      if (item.offset === file.size) {
+        throw new Error("Drive has not confirmed completion");
+      }
+    }
+  }
+
+  uploadButton.addEventListener("click", async () => {
+    if (uploading) return;
+    const jobs = queue.filter((x) => x.state !== "Done");
+    if (!jobs.length) return;
+    uploading = true;
+    let index = 0;
+    let finished = 0;
+    renderQueue();
+    async function worker() {
+      while (index < jobs.length) {
+        const item = jobs[index++];
+        try {
+          await uploadOne(item);
+        } catch (error) {
+          item.state = "Failed: " + error.message;
+        }
+        finished += 1;
+        uploadStatus.textContent = finished + " of " + jobs.length + " finished";
+        renderQueue();
+      }
+    }
+    uploadStatus.textContent = "Uploading...";
+    await Promise.all(
+      Array.from({ length: Math.min(PARALLEL_UPLOADS, jobs.length) }, worker),
+    );
+    uploading = false;
+    const succeeded = jobs.filter((x) => x.state === "Done").length;
+    uploadStatus.textContent =
+      succeeded + " uploaded, " + (jobs.length - succeeded) + " failed.";
+    if (succeeded) {
+      uploadedSinceLoad.image = true;
+      uploadedSinceLoad.video = true;
+    }
+    renderQueue();
+  });
+
+  window.__nkCleanup = () => {
+    generation += 1;
+    if (controller) controller.abort();
+    if (moreObserver) moreObserver.disconnect();
+    clearTimeout(controlsTimer);
+    window.removeEventListener("resize", drawZoom);
+    if (viewer.open) viewer.close();
+  };
+
   renderQueue();
-});
-window.__nkCleanup = () => {
-  clearTimeout(controlsTimer);
-  if (thumbnailObserver) thumbnailObserver.disconnect();
-  if (sentinelObserver) sentinelObserver.disconnect();
-  window.removeEventListener("resize", onViewerResize);
-  if (viewer.open) viewer.close();
-  viewer.remove();
-};
-renderQueue();
+  selectTab("image");
 })();

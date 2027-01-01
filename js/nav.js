@@ -3,8 +3,8 @@
    feel immediate without flickering or reloading the whole page.
    Works with both standard .html URLs and Cloudflare Pages pretty URLs. */
 (() => {
-  const NAV_PAGES = ["index.html", "nk-media.html", "UD-page.html"];
-  const KNOWN_KEYS = new Set(["index", "nk-media", "gallery", "ud-page"]);
+  const NAV_PAGES = ["index.html", "gallery.html", "magazine.html"];
+  const KNOWN_KEYS = new Set(["index", "gallery", "magazine"]);
   const pageCache = new Map();
   const scriptCache = new Map();
   const loadedStyles = new Set();

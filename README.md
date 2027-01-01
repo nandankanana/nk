@@ -10,35 +10,32 @@ Built as a lightweight static site with vanilla HTML, CSS, and JavaScript, backe
 - **Instant Client-Side Navigation (`js/nav.js`)** — Prefetches pages, stylesheets, and scripts on idle and hover/touch, swaps only `#page-root` so the sticky header and rotating mandalas never flicker or reload, and works with both standard `.html` URLs and **Cloudflare Pages pretty URLs**.
 - **Shared Sticky Header (`css/header.css`)** — Persistent frosted-glass navbar with **Home**, **About**, **Gallery**, and **Magazine** links, animated bottom-underline active indicator, and zero blue tap/click highlights.
 - **Smooth Homepage Carousels (`js/index.js`)** — Two shuffled, auto-scrolling photo rows covering all 33 homepage photos with touch/wheel drag support, cached layout measurement (no forced per-frame reflows), `IntersectionObserver` pausing when off-screen, and `prefers-reduced-motion` support.
-- **Google Drive Gallery (`nk-media.html`)** — Multi-folder photo and video browser with lazy thumbnails, infinite pagination, and a full-screen pinch-zoom/swipe lightbox viewer.
-- **Media Contribution & Upload (`gallery.html`)** — Resumable chunked uploads (up to 300 MiB per file, 2 parallel uploads) via Google Apps Script to Google Drive.
-- **Magazine Placeholder (`UD-page.html`)** — Coming Soon page featuring a floating astronaut inside a night-sky porthole framed within the site's light theme.
+- **Google Drive Gallery (`gallery.html`)** — Unified **Photos**, **Videos**, and **Contribute** hub: multi-folder photo/video browsing with lazy thumbnails, infinite pagination, and a full-screen pinch-zoom/swipe lightbox viewer (`nk-media-api.gs`), plus resumable chunked uploads up to 300 MiB per file (`gallery-api.gs`).
+- **Magazine Placeholder (`magazine.html`)** — Coming Soon page featuring a floating astronaut inside a night-sky porthole framed within the site's light theme.
 
 ## Pages
 
 | Page | Purpose |
 | --- | --- |
 | `index.html` | Homepage with title, Bengali quote, dual photo carousels, section links, About section (`#about`), and footer |
-| `nk-media.html` | Main **Gallery** (photos & videos across 5 Google Drive folders via `nk-media-api.gs`) |
-| `UD-page.html` | **Magazine** — Coming Soon page |
-| `gallery.html` | Standalone Media Collection & upload page (via `gallery-api.gs`) |
+| `gallery.html` | Combined **Gallery** with **Photos**, **Videos** (`nk-media-api.gs`), and **Contribute** (`gallery-api.gs`) tabs |
+| `magazine.html` | **Magazine** — Coming Soon page |
 
 ## Project Structure
 
 ```text
 .
 ├── index.html                  # Homepage
-├── nk-media.html               # Main Gallery viewer
-├── UD-page.html                # Magazine (Coming Soon)
-├── gallery.html                # Media Collection & upload UI
+├── gallery.html                # Combined Gallery (Photos, Videos, Contribute)
+├── magazine.html               # Magazine (Coming Soon)
 ├── css/
 │   ├── header.css              # Shared fonts, variables, sticky navbar, mandala background
 │   ├── index_css.css           # Homepage layout, loader, carousels, footer
-│   └── gallery.css             # Media Collection & upload styles
+│   └── gallery.css             # Combined Gallery & Contribute styles
 ├── js/
-│   ├── nav.js                  # Instant client-side routing & prefetching
+│   ├── nav.js                  # Instant client-side routing, scroll-spy & prefetching
 │   ├── index.js                # Loader handling & optimized dual carousel
-│   └── gallery.js              # Resumable upload queue & gallery viewer logic
+│   └── gallery.js              # Multi-folder viewer, lightbox & resumable upload queue
 ├── img/
 │   ├── homepage/               # 33 carousel photos (Image001.jpg – Image033.jpg)
 │   ├── icon/                   # Brand logo (nk-logo.png) and social icons
@@ -46,8 +43,8 @@ Built as a lightweight static site with vanilla HTML, CSS, and JavaScript, backe
 │   ├── tie-break.png           # "Feel The Event" divider graphic
 │   ├── nk-link.jpeg            # Gallery link card image
 │   └── mg-link.jpeg            # Magazine link card image
-├── nk-media-api.gs             # Apps Script backend for nk-media.html
-└── gallery-api.gs              # Apps Script backend for gallery.html uploads/gallery
+├── nk-media-api.gs             # Apps Script backend for Photos & Videos tabs
+└── gallery-api.gs              # Apps Script backend for Contribute uploads
 ```
 
 ## Running Locally
@@ -64,12 +61,12 @@ Then open `http://localhost:8000` in your browser.
 
 This site requires no build step and deploys directly from the repository root:
 
-- **Cloudflare Pages:** Connect the repo with no build command and output directory set to `/`. `js/nav.js` handles pretty URLs (`/`, `/#about`, `/nk-media`, `/UD-page`) automatically.
+- **Cloudflare Pages:** Connect the repo with no build command and output directory set to `/`. `js/nav.js` handles pretty URLs (`/`, `/#about`, `/gallery`, `/magazine`) automatically.
 - **GitHub Pages:** Enable Pages from the `main` branch root folder.
 
 ## Google Apps Script Backend Integration
 
-`gallery.html` (`js/gallery.js`) uses `gallery-api.gs` to proxy chunked uploads and fetch gallery metadata/thumbnails from Google Drive.
+`gallery.html` (`js/gallery.js`) uses both `nk-media-api.gs` (multi-folder **Photos** & **Videos** browsing) and `gallery-api.gs` (resumable chunked uploads on the **Contribute** tab into the 5th folder in `nk-media-api.gs`).
 
 ### How It Works
 
@@ -86,7 +83,7 @@ This site requires no build step and deploys directly from the repository root:
 3. In Apps Script, add **Drive API** under **Services** if not already enabled, and enable the Google Drive API in the associated Google Cloud project.
 4. Save, run `getGallery` in the Apps Script editor, and complete Google authorization prompts. Verify execution completes cleanly.
 5. Deploy via **Deploy > Manage deployments > Edit > New version > Deploy** (editing the existing deployment preserves the `/exec` URL; changes affect the live endpoint immediately).
-6. Verify `API_URL` in `js/gallery.js` matches the deployed `/exec` URL (and in `nk-media.html` for `nk-media-api.gs`, keeping `FOLDER_COUNT` in sync with `FOLDER_IDS`).
+6. Verify `MEDIA_API_URL` and `UPLOAD_API_URL` in `js/gallery.js` match their deployed `/exec` URLs (keeping `FOLDER_COUNT` in sync with `FOLDER_IDS` in `nk-media-api.gs`).
 7. Test on the deployed site: upload a small photo and short video, verify both appear in Drive and the gallery, test a 10 MiB+ file below 300 MiB, verify files over 300 MiB are rejected, and test retrying an interrupted upload without refreshing.
 
 ### Limits & Caveats
